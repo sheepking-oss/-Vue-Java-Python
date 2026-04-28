@@ -265,3 +265,127 @@ INSERT INTO sys_user (username, password, real_name, phone, email, role, status,
 -- 初始化示例学生
 INSERT INTO student (user_id, student_no, name, gender, class_id, grade_id, status, deleted) VALUES
 (3, 'S2024001', '李小明', 1, 1, 1, 1, 0);
+
+-- ============================================
+-- 快照表 - 用于归档数据的独立快照
+-- ============================================
+
+-- 档案快照表
+CREATE TABLE IF NOT EXISTS portfolio_snapshot (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '快照ID',
+    original_portfolio_id BIGINT NOT NULL COMMENT '原始档案ID',
+    archive_id BIGINT COMMENT '归档ID',
+    student_id BIGINT NOT NULL COMMENT '学生ID',
+    title VARCHAR(200) NOT NULL COMMENT '档案标题',
+    description TEXT COMMENT '档案描述',
+    category INT NOT NULL DEFAULT 6 COMMENT '分类: 1-学业, 2-德育, 3-艺术, 4-体育, 5-社会实践, 6-其他',
+    academic_year VARCHAR(20) COMMENT '学年',
+    semester INT COMMENT '学期: 1-上学期, 2-下学期',
+    status INT NOT NULL DEFAULT 0 COMMENT '状态: 0-草稿, 1-已提交, 2-审核中, 3-已通过, 4-已拒绝, 5-已归档',
+    lifecycle INT NOT NULL DEFAULT 1 COMMENT '生命周期: 1-创建中, 2-提交中, 3-审核中, 4-已发布, 5-已归档',
+    create_user_id BIGINT COMMENT '创建用户ID',
+    update_user_id BIGINT COMMENT '更新用户ID',
+    snapshot_version VARCHAR(50) COMMENT '快照版本号',
+    snapshot_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '快照创建时间',
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    INDEX idx_original (original_portfolio_id),
+    INDEX idx_archive (archive_id),
+    INDEX idx_student (student_id),
+    INDEX idx_version (snapshot_version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='档案快照表';
+
+-- 材料快照表
+CREATE TABLE IF NOT EXISTS portfolio_material_snapshot (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '快照ID',
+    original_material_id BIGINT NOT NULL COMMENT '原始材料ID',
+    portfolio_snapshot_id BIGINT COMMENT '档案快照ID',
+    archive_id BIGINT COMMENT '归档ID',
+    material_name VARCHAR(200) NOT NULL COMMENT '材料名称',
+    material_type VARCHAR(50) COMMENT '材料类型',
+    file_url VARCHAR(500) COMMENT '文件URL',
+    file_size VARCHAR(20) COMMENT '文件大小',
+    description TEXT COMMENT '材料描述',
+    status INT NOT NULL DEFAULT 0 COMMENT '状态: 0-已上传, 1-已处理',
+    text_content TEXT COMMENT '文本内容(用于NLP处理)',
+    category_prediction VARCHAR(100) COMMENT '预测分类',
+    keywords VARCHAR(500) COMMENT '关键词',
+    upload_user_id BIGINT COMMENT '上传用户ID',
+    snapshot_version VARCHAR(50) COMMENT '快照版本号',
+    snapshot_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '快照创建时间',
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    INDEX idx_original (original_material_id),
+    INDEX idx_portfolio_snapshot (portfolio_snapshot_id),
+    INDEX idx_archive (archive_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='材料快照表';
+
+-- 教师评语快照表
+CREATE TABLE IF NOT EXISTS teacher_comment_snapshot (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '快照ID',
+    original_comment_id BIGINT NOT NULL COMMENT '原始评语ID',
+    portfolio_snapshot_id BIGINT COMMENT '档案快照ID',
+    archive_id BIGINT COMMENT '归档ID',
+    portfolio_id BIGINT COMMENT '关联档案ID',
+    student_id BIGINT NOT NULL COMMENT '学生ID',
+    teacher_id BIGINT NOT NULL COMMENT '教师ID',
+    teacher_name VARCHAR(50) COMMENT '教师姓名',
+    comment_type VARCHAR(50) COMMENT '评语类型: academic-学业, moral-德育, behavior-行为, overall-综合',
+    content TEXT NOT NULL COMMENT '评语内容',
+    sentiment VARCHAR(20) COMMENT '情感倾向',
+    keywords VARCHAR(500) COMMENT '关键词',
+    category VARCHAR(50) COMMENT '分类',
+    status INT NOT NULL DEFAULT 0 COMMENT '状态: 0-草稿, 1-已发布, 2-已归档',
+    is_public TINYINT NOT NULL DEFAULT 1 COMMENT '是否公开: 0-否, 1-是',
+    snapshot_version VARCHAR(50) COMMENT '快照版本号',
+    snapshot_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '快照创建时间',
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    INDEX idx_original (original_comment_id),
+    INDEX idx_portfolio_snapshot (portfolio_snapshot_id),
+    INDEX idx_archive (archive_id),
+    INDEX idx_student (student_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='教师评语快照表';
+
+-- 家长反馈快照表
+CREATE TABLE IF NOT EXISTS parent_feedback_snapshot (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '快照ID',
+    original_feedback_id BIGINT NOT NULL COMMENT '原始反馈ID',
+    archive_id BIGINT COMMENT '归档ID',
+    portfolio_id BIGINT COMMENT '关联档案ID',
+    student_id BIGINT NOT NULL COMMENT '学生ID',
+    parent_id BIGINT NOT NULL COMMENT '家长ID',
+    parent_name VARCHAR(50) COMMENT '家长姓名',
+    feedback_type VARCHAR(50) COMMENT '反馈类型: comment-评论, question-疑问, suggestion-建议, acknowledgment-感谢',
+    content TEXT NOT NULL COMMENT '反馈内容',
+    sentiment VARCHAR(20) COMMENT '情感倾向',
+    keywords VARCHAR(500) COMMENT '关键词',
+    reply_teacher_id BIGINT COMMENT '回复教师ID',
+    reply_content TEXT COMMENT '回复内容',
+    reply_time DATETIME COMMENT '回复时间',
+    status INT NOT NULL DEFAULT 0 COMMENT '状态: 0-已提交, 1-已回复, 2-已解决',
+    snapshot_version VARCHAR(50) COMMENT '快照版本号',
+    snapshot_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '快照创建时间',
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    INDEX idx_original (original_feedback_id),
+    INDEX idx_archive (archive_id),
+    INDEX idx_student (student_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='家长反馈快照表';
+
+-- 审核记录快照表
+CREATE TABLE IF NOT EXISTS review_record_snapshot (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '快照ID',
+    original_review_id BIGINT NOT NULL COMMENT '原始审核ID',
+    portfolio_snapshot_id BIGINT COMMENT '档案快照ID',
+    archive_id BIGINT COMMENT '归档ID',
+    portfolio_id BIGINT COMMENT '档案ID',
+    reviewer_id BIGINT COMMENT '审核人ID',
+    reviewer_name VARCHAR(50) COMMENT '审核人姓名',
+    review_level INT NOT NULL DEFAULT 1 COMMENT '审核级别: 1-一级审核, 2-二级审核, 3-终审',
+    review_result INT NOT NULL DEFAULT 0 COMMENT '审核结果: 0-待审核, 1-通过, 2-拒绝, 3-需修改',
+    review_comment TEXT COMMENT '审核意见',
+    status INT NOT NULL DEFAULT 0 COMMENT '状态: 0-待处理, 1-已完成',
+    snapshot_version VARCHAR(50) COMMENT '快照版本号',
+    snapshot_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '快照创建时间',
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    INDEX idx_original (original_review_id),
+    INDEX idx_portfolio_snapshot (portfolio_snapshot_id),
+    INDEX idx_archive (archive_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='审核记录快照表';

@@ -3,12 +3,17 @@ package com.school.portfolio.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.school.portfolio.common.Result;
 import com.school.portfolio.entity.Portfolio;
+import com.school.portfolio.security.JwtTokenUtil;
+import com.school.portfolio.service.ArchiveLockService;
+import com.school.portfolio.service.PermissionService;
 import com.school.portfolio.service.PortfolioService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/portfolio")
@@ -16,6 +21,9 @@ import java.util.List;
 public class PortfolioController {
 
     private final PortfolioService portfolioService;
+    private final JwtTokenUtil jwtTokenUtil;
+    private final PermissionService permissionService;
+    private final ArchiveLockService archiveLockService;
 
     @PostMapping
     @PreAuthorize("hasAnyRole('STUDENT', 'TEACHER')")
@@ -25,12 +33,32 @@ public class PortfolioController {
     }
 
     @GetMapping("/{id}")
-    public Result<?> getPortfolio(@PathVariable Long id) {
+    public Result<?> getPortfolio(@PathVariable Long id,
+                                   @RequestHeader(value = "Authorization", required = false) String token) {
         Portfolio portfolio = portfolioService.getPortfolioById(id);
         if (portfolio == null) {
             return Result.error("档案不存在");
         }
-        return Result.success(portfolio);
+        
+        Map<String, Object> result = new HashMap<>();
+        result.put("portfolio", portfolio);
+        
+        boolean isArchived = portfolio.getStatus() == Portfolio.Status.ARCHIVED;
+        boolean isLocked = archiveLockService.isPortfolioInLockedArchive(id);
+        result.put("isArchived", isArchived);
+        result.put("isLocked", isLocked);
+        
+        if (token != null && token.startsWith("Bearer ")) {
+            String jwtToken = token.substring(7);
+            if (jwtTokenUtil.isTokenValid(jwtToken)) {
+                Integer userRole = jwtTokenUtil.getRoleFromToken(jwtToken);
+                result.put("canEdit", !isLocked && (permissionService.isAdmin(userRole) || 
+                    (portfolio.getStatus() == Portfolio.Status.DRAFT || 
+                     portfolio.getStatus() == Portfolio.Status.REJECTED)));
+            }
+        }
+        
+        return Result.success(result);
     }
 
     @GetMapping
@@ -40,8 +68,11 @@ public class PortfolioController {
             @RequestParam(required = false) Long studentId,
             @RequestParam(required = false) Integer status,
             @RequestParam(required = false) String academicYear,
-            @RequestParam(required = false) Integer semester) {
-        Page<Portfolio> result = portfolioService.getPortfolioPage(page, size, studentId, status, academicYear, semester);
+            @RequestParam(required = false) Integer semester,
+            @RequestHeader(value = "Authorization", required = false) String token) {
+        
+        Integer userRole = getUserRoleFromToken(token);
+        Page<Portfolio> result = portfolioService.getPortfolioPage(page, size, studentId, status, academicYear, semester, userRole);
         return Result.success(result.getRecords(), result.getTotal());
     }
 
@@ -53,12 +84,19 @@ public class PortfolioController {
 
     @PutMapping("/{id}/submit")
     @PreAuthorize("hasAnyRole('STUDENT', 'TEACHER')")
-    public Result<?> submitPortfolio(@PathVariable Long id, @RequestParam(required = false) Long userId) {
-        boolean success = portfolioService.submitPortfolio(id, userId);
-        if (success) {
-            return Result.success("提交成功");
+    public Result<?> submitPortfolio(@PathVariable Long id, 
+                                      @RequestParam(required = false) Long userId,
+                                      @RequestHeader(value = "Authorization", required = false) String token) {
+        try {
+            Integer userRole = getUserRoleFromToken(token);
+            boolean success = portfolioService.submitPortfolio(id, userId, userRole);
+            if (success) {
+                return Result.success("提交成功");
+            }
+            return Result.error("提交失败");
+        } catch (Exception e) {
+            return Result.error(e.getMessage());
         }
-        return Result.error("提交失败");
     }
 
     @PutMapping("/{id}/review")
@@ -69,12 +107,18 @@ public class PortfolioController {
             @RequestParam String reviewerName,
             @RequestParam Integer reviewLevel,
             @RequestParam Integer reviewResult,
-            @RequestParam(required = false) String comment) {
-        boolean success = portfolioService.reviewPortfolio(id, reviewerId, reviewerName, reviewLevel, reviewResult, comment);
-        if (success) {
-            return Result.success("审核完成");
+            @RequestParam(required = false) String comment,
+            @RequestHeader(value = "Authorization", required = false) String token) {
+        try {
+            Integer userRole = getUserRoleFromToken(token);
+            boolean success = portfolioService.reviewPortfolio(id, reviewerId, reviewerName, reviewLevel, reviewResult, comment, userRole);
+            if (success) {
+                return Result.success("审核完成");
+            }
+            return Result.error("审核失败");
+        } catch (Exception e) {
+            return Result.error(e.getMessage());
         }
-        return Result.error("审核失败");
     }
 
     @PutMapping("/{id}/archive")
@@ -89,27 +133,59 @@ public class PortfolioController {
 
     @PutMapping("/{id}")
     @PreAuthorize("hasAnyRole('STUDENT', 'TEACHER')")
-    public Result<?> updatePortfolio(@PathVariable Long id, @RequestBody Portfolio portfolio) {
-        portfolio.setId(id);
-        boolean success = portfolioService.updatePortfolio(portfolio);
-        if (success) {
-            return Result.success("更新成功");
+    public Result<?> updatePortfolio(@PathVariable Long id, 
+                                      @RequestBody Portfolio portfolio,
+                                      @RequestHeader(value = "Authorization", required = false) String token) {
+        try {
+            portfolio.setId(id);
+            Integer userRole = getUserRoleFromToken(token);
+            boolean success = portfolioService.updatePortfolio(portfolio, userRole);
+            if (success) {
+                return Result.success("更新成功");
+            }
+            return Result.error("更新失败");
+        } catch (Exception e) {
+            return Result.error(e.getMessage());
         }
-        return Result.error("更新失败");
     }
 
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAnyRole('STUDENT', 'TEACHER', 'ADMIN')")
-    public Result<?> deletePortfolio(@PathVariable Long id) {
-        boolean success = portfolioService.deletePortfolio(id);
-        if (success) {
-            return Result.success("删除成功");
+    public Result<?> deletePortfolio(@PathVariable Long id,
+                                      @RequestHeader(value = "Authorization", required = false) String token) {
+        try {
+            Integer userRole = getUserRoleFromToken(token);
+            boolean success = portfolioService.deletePortfolio(id, userRole);
+            if (success) {
+                return Result.success("删除成功");
+            }
+            return Result.error("删除失败");
+        } catch (Exception e) {
+            return Result.error(e.getMessage());
         }
-        return Result.error("删除失败");
+    }
+
+    @GetMapping("/{id}/lock-status")
+    public Result<?> getLockStatus(@PathVariable Long id) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("portfolioId", id);
+        result.put("isArchived", portfolioService.isArchived(id));
+        result.put("isInLockedArchive", portfolioService.isInLockedArchive(id));
+        return Result.success(result);
     }
 
     @GetMapping("/stats")
     public Result<?> getStats() {
         return Result.success("Portfolio stats");
+    }
+
+    private Integer getUserRoleFromToken(String token) {
+        if (token != null && token.startsWith("Bearer ")) {
+            String jwtToken = token.substring(7);
+            if (jwtTokenUtil.isTokenValid(jwtToken)) {
+                return jwtTokenUtil.getRoleFromToken(jwtToken);
+            }
+        }
+        return null;
     }
 }
