@@ -6,24 +6,28 @@ import com.school.portfolio.entity.Portfolio;
 import com.school.portfolio.entity.ReviewRecord;
 import com.school.portfolio.mapper.PortfolioMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
-import java.util.List;
+import java.util.Set;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PortfolioService {
 
     private final PortfolioMapper portfolioMapper;
     private final ReviewRecordService reviewRecordService;
+    private final ArchiveLockService archiveLockService;
+    private final PermissionService permissionService;
 
     public Portfolio createPortfolio(Portfolio portfolio) {
         portfolio.setStatus(Portfolio.Status.DRAFT);
         portfolio.setLifecycle(Portfolio.Lifecycle.CREATING);
         portfolio.setDeleted(0);
         portfolioMapper.insert(portfolio);
+        log.info("创建档案: id={}, title={}", portfolio.getId(), portfolio.getTitle());
         return portfolio;
     }
 
@@ -31,7 +35,8 @@ public class PortfolioService {
         return portfolioMapper.selectById(id);
     }
 
-    public Page<Portfolio> getPortfolioPage(int page, int size, Long studentId, Integer status, String academicYear, Integer semester) {
+    public Page<Portfolio> getPortfolioPage(int page, int size, Long studentId, Integer status, 
+                                               String academicYear, Integer semester, Integer userRole) {
         Page<Portfolio> pageParam = new Page<>(page, size);
         LambdaQueryWrapper<Portfolio> wrapper = new LambdaQueryWrapper<>();
         
@@ -40,6 +45,9 @@ public class PortfolioService {
         }
         if (status != null) {
             wrapper.eq(Portfolio::getStatus, status);
+        } else {
+            Set<Integer> visibleStatuses = permissionService.getVisibleStatusesForRole(userRole);
+            wrapper.in(Portfolio::getStatus, visibleStatuses);
         }
         if (academicYear != null && !academicYear.isEmpty()) {
             wrapper.eq(Portfolio::getAcademicYear, academicYear);
@@ -52,7 +60,12 @@ public class PortfolioService {
         return portfolioMapper.selectPage(pageParam, wrapper);
     }
 
-    public List<Portfolio> getPortfoliosByStudentId(Long studentId) {
+    public Page<Portfolio> getPortfolioPageWithRole(int page, int size, Long studentId, Integer status, 
+                                                      String academicYear, Integer semester, Integer userRole) {
+        return getPortfolioPage(page, size, studentId, status, academicYear, semester, userRole);
+    }
+
+    public java.util.List<Portfolio> getPortfoliosByStudentId(Long studentId) {
         return portfolioMapper.selectList(
             new LambdaQueryWrapper<Portfolio>()
                 .eq(Portfolio::getStudentId, studentId)
@@ -61,7 +74,9 @@ public class PortfolioService {
     }
 
     @Transactional
-    public boolean submitPortfolio(Long id, Long userId) {
+    public boolean submitPortfolio(Long id, Long userId, Integer userRole) {
+        archiveLockService.checkModifyPermission(id, userRole, "提交档案");
+        
         Portfolio portfolio = portfolioMapper.selectById(id);
         if (portfolio == null) {
             return false;
@@ -77,12 +92,15 @@ public class PortfolioService {
         
         reviewRecordService.createInitialReviewRecord(id);
         
+        log.info("提交档案: id={}, userId={}", id, userId);
         return true;
     }
 
     @Transactional
     public boolean reviewPortfolio(Long portfolioId, Long reviewerId, String reviewerName, 
-                                     Integer reviewLevel, Integer reviewResult, String comment) {
+                                     Integer reviewLevel, Integer reviewResult, String comment, Integer userRole) {
+        archiveLockService.checkModifyPermission(portfolioId, userRole, "审核档案");
+        
         Portfolio portfolio = portfolioMapper.selectById(portfolioId);
         if (portfolio == null) {
             return false;
@@ -109,14 +127,18 @@ public class PortfolioService {
         }
         
         portfolioMapper.updateById(portfolio);
+        log.info("审核档案: id={}, result={}", portfolioId, reviewResult);
         return true;
     }
 
-    public boolean updatePortfolio(Portfolio portfolio) {
+    public boolean updatePortfolio(Portfolio portfolio, Integer userRole) {
+        archiveLockService.checkModifyPermission(portfolio.getId(), userRole, "修改档案");
         return portfolioMapper.updateById(portfolio) > 0;
     }
 
-    public boolean deletePortfolio(Long id) {
+    public boolean deletePortfolio(Long id, Integer userRole) {
+        archiveLockService.checkModifyPermission(id, userRole, "删除档案");
+        
         Portfolio portfolio = portfolioMapper.selectById(id);
         if (portfolio == null) {
             return false;
@@ -124,7 +146,12 @@ public class PortfolioService {
         if (portfolio.getStatus() != Portfolio.Status.DRAFT && portfolio.getStatus() != Portfolio.Status.REJECTED) {
             throw new RuntimeException("只能删除草稿或被拒绝的档案");
         }
-        return portfolioMapper.deleteById(id) > 0;
+        
+        boolean result = portfolioMapper.deleteById(id) > 0;
+        if (result) {
+            log.info("删除档案: id={}", id);
+        }
+        return result;
     }
 
     @Transactional
@@ -139,12 +166,26 @@ public class PortfolioService {
         
         portfolio.setStatus(Portfolio.Status.ARCHIVED);
         portfolio.setLifecycle(Portfolio.Lifecycle.ARCHIVED);
-        return portfolioMapper.updateById(portfolio) > 0;
+        boolean result = portfolioMapper.updateById(portfolio) > 0;
+        
+        if (result) {
+            log.info("归档档案: id={}", id);
+        }
+        return result;
     }
 
     public long countByStatus(Integer status) {
         return portfolioMapper.selectCount(
             new LambdaQueryWrapper<Portfolio>().eq(Portfolio::getStatus, status)
         );
+    }
+
+    public boolean isArchived(Long id) {
+        Portfolio portfolio = getPortfolioById(id);
+        return portfolio != null && portfolio.getStatus() == Portfolio.Status.ARCHIVED;
+    }
+
+    public boolean isInLockedArchive(Long id) {
+        return archiveLockService.isPortfolioInLockedArchive(id);
     }
 }
