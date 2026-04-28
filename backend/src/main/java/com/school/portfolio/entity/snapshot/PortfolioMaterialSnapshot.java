@@ -11,6 +11,8 @@ public class PortfolioMaterialSnapshot {
     @TableId(type = IdType.AUTO)
     private Long id;
     
+    private Long archiveSnapshotId;
+    
     private Long originalMaterialId;
     
     private Long portfolioSnapshotId;
@@ -38,6 +40,16 @@ public class PortfolioMaterialSnapshot {
     private Long uploadUserId;
     
     private String snapshotVersion;
+    
+    private String snapshotHash;
+    
+    private String originalDataHash;
+    
+    private Integer isPermanentlyLocked;
+    
+    private LocalDateTime lockTime;
+    
+    private String originalDataJson;
     
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime snapshotTime;

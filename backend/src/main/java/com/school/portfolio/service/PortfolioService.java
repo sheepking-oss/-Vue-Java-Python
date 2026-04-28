@@ -19,6 +19,7 @@ public class PortfolioService {
 
     private final PortfolioMapper portfolioMapper;
     private final ReviewRecordService reviewRecordService;
+    private final PermanentLockProtectionService lockProtectionService;
     private final ArchiveLockService archiveLockService;
     private final PermissionService permissionService;
 
@@ -75,7 +76,8 @@ public class PortfolioService {
 
     @Transactional
     public boolean submitPortfolio(Long id, Long userId, Integer userRole) {
-        archiveLockService.checkModifyPermission(id, userRole, "提交档案");
+        lockProtectionService.checkPortfolioModifyPermission(id, userRole, 
+            PermanentLockProtectionService.Operation.SUBMIT);
         
         Portfolio portfolio = portfolioMapper.selectById(id);
         if (portfolio == null) {
@@ -99,7 +101,8 @@ public class PortfolioService {
     @Transactional
     public boolean reviewPortfolio(Long portfolioId, Long reviewerId, String reviewerName, 
                                      Integer reviewLevel, Integer reviewResult, String comment, Integer userRole) {
-        archiveLockService.checkModifyPermission(portfolioId, userRole, "审核档案");
+        lockProtectionService.checkPortfolioModifyPermission(portfolioId, userRole, 
+            PermanentLockProtectionService.Operation.REVIEW);
         
         Portfolio portfolio = portfolioMapper.selectById(portfolioId);
         if (portfolio == null) {
@@ -132,12 +135,14 @@ public class PortfolioService {
     }
 
     public boolean updatePortfolio(Portfolio portfolio, Integer userRole) {
-        archiveLockService.checkModifyPermission(portfolio.getId(), userRole, "修改档案");
+        lockProtectionService.checkPortfolioModifyPermission(portfolio.getId(), userRole, 
+            PermanentLockProtectionService.Operation.UPDATE);
         return portfolioMapper.updateById(portfolio) > 0;
     }
 
     public boolean deletePortfolio(Long id, Integer userRole) {
-        archiveLockService.checkModifyPermission(id, userRole, "删除档案");
+        lockProtectionService.checkPortfolioModifyPermission(id, userRole, 
+            PermanentLockProtectionService.Operation.DELETE);
         
         Portfolio portfolio = portfolioMapper.selectById(id);
         if (portfolio == null) {

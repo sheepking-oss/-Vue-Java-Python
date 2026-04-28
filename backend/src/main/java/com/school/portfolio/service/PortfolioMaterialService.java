@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.school.portfolio.entity.PortfolioMaterial;
 import com.school.portfolio.mapper.PortfolioMaterialMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
@@ -12,17 +13,26 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PortfolioMaterialService {
 
     private final PortfolioMaterialMapper materialMapper;
     private final RestTemplate restTemplate;
+    private final PermanentLockProtectionService lockProtectionService;
 
-    public PortfolioMaterial createMaterial(PortfolioMaterial material) {
+    public PortfolioMaterial createMaterial(PortfolioMaterial material, Integer userRole) {
+        if (material.getPortfolioId() != null) {
+            lockProtectionService.checkUploadToPortfolioPermission(
+                material.getPortfolioId(), userRole
+            );
+        }
+        
         material.setStatus(PortfolioMaterial.Status.UPLOADED);
         material.setDeleted(0);
         materialMapper.insert(material);
+        log.info("上传材料: id={}, name={}", material.getId(), material.getMaterialName());
         return material;
     }
 
@@ -52,8 +62,32 @@ public class PortfolioMaterialService {
         return materialMapper.updateById(material) > 0;
     }
 
+    public boolean updateMaterial(PortfolioMaterial material, Integer userRole) {
+        if (material.getId() != null) {
+            lockProtectionService.checkMaterialModifyPermission(
+                material.getId(), userRole, PermanentLockProtectionService.Operation.UPDATE
+            );
+        }
+        return materialMapper.updateById(material) > 0;
+    }
+
     public boolean deleteMaterial(Long id) {
         return materialMapper.deleteById(id) > 0;
+    }
+
+    public boolean deleteMaterial(Long id, Integer userRole) {
+        lockProtectionService.checkMaterialModifyPermission(
+            id, userRole, PermanentLockProtectionService.Operation.DELETE
+        );
+        boolean result = materialMapper.deleteById(id) > 0;
+        if (result) {
+            log.info("删除材料: id={}", id);
+        }
+        return result;
+    }
+
+    public PortfolioMaterial createMaterial(PortfolioMaterial material) {
+        return createMaterial(material, null);
     }
 
     public PortfolioMaterial processTextWithPython(Long materialId) {

@@ -11,6 +11,8 @@ public class TeacherCommentSnapshot {
     @TableId(type = IdType.AUTO)
     private Long id;
     
+    private Long archiveSnapshotId;
+    
     private Long originalCommentId;
     
     private Long portfolioSnapshotId;
@@ -40,6 +42,16 @@ public class TeacherCommentSnapshot {
     private Boolean isPublic;
     
     private String snapshotVersion;
+    
+    private String snapshotHash;
+    
+    private String originalDataHash;
+    
+    private Integer isPermanentlyLocked;
+    
+    private LocalDateTime lockTime;
+    
+    private String originalDataJson;
     
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime snapshotTime;

@@ -5,6 +5,7 @@ import com.school.portfolio.common.Result;
 import com.school.portfolio.entity.Portfolio;
 import com.school.portfolio.security.JwtTokenUtil;
 import com.school.portfolio.service.ArchiveLockService;
+import com.school.portfolio.service.PermanentLockProtectionService;
 import com.school.portfolio.service.PermissionService;
 import com.school.portfolio.service.PortfolioService;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +25,7 @@ public class PortfolioController {
     private final JwtTokenUtil jwtTokenUtil;
     private final PermissionService permissionService;
     private final ArchiveLockService archiveLockService;
+    private final PermanentLockProtectionService lockProtectionService;
 
     @PostMapping
     @PreAuthorize("hasAnyRole('STUDENT', 'TEACHER')")
@@ -44,17 +46,22 @@ public class PortfolioController {
         result.put("portfolio", portfolio);
         
         boolean isArchived = portfolio.getStatus() == Portfolio.Status.ARCHIVED;
-        boolean isLocked = archiveLockService.isPortfolioInLockedArchive(id);
         result.put("isArchived", isArchived);
-        result.put("isLocked", isLocked);
+        
+        PermanentLockProtectionService.LockStatusInfo lockStatus = lockProtectionService.getLockStatusInfo(id);
+        result.put("lockStatus", lockStatus);
         
         if (token != null && token.startsWith("Bearer ")) {
             String jwtToken = token.substring(7);
             if (jwtTokenUtil.isTokenValid(jwtToken)) {
                 Integer userRole = jwtTokenUtil.getRoleFromToken(jwtToken);
-                result.put("canEdit", !isLocked && (permissionService.isAdmin(userRole) || 
+                boolean isAdmin = permissionService.isAdmin(userRole);
+                boolean canEdit = (isAdmin || 
                     (portfolio.getStatus() == Portfolio.Status.DRAFT || 
-                     portfolio.getStatus() == Portfolio.Status.REJECTED)));
+                     portfolio.getStatus() == Portfolio.Status.REJECTED) && 
+                    !lockStatus.isInPermanentlyLockedArchive());
+                result.put("canEdit", canEdit);
+                result.put("isAdmin", isAdmin);
             }
         }
         
@@ -167,11 +174,8 @@ public class PortfolioController {
 
     @GetMapping("/{id}/lock-status")
     public Result<?> getLockStatus(@PathVariable Long id) {
-        Map<String, Object> result = new HashMap<>();
-        result.put("portfolioId", id);
-        result.put("isArchived", portfolioService.isArchived(id));
-        result.put("isInLockedArchive", portfolioService.isInLockedArchive(id));
-        return Result.success(result);
+        PermanentLockProtectionService.LockStatusInfo lockStatus = lockProtectionService.getLockStatusInfo(id);
+        return Result.success(lockStatus);
     }
 
     @GetMapping("/stats")

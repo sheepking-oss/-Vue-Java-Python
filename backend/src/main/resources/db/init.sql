@@ -267,12 +267,44 @@ INSERT INTO student (user_id, student_no, name, gender, class_id, grade_id, stat
 (3, 'S2024001', '李小明', 1, 1, 1, 1, 0);
 
 -- ============================================
--- 快照表 - 用于归档数据的独立快照
+-- 增强的快照表设计 - 带锁定保护和完整性校验
 -- ============================================
 
--- 档案快照表
+-- 归档快照主表 - 作为所有快照的根节点
+CREATE TABLE IF NOT EXISTS archive_snapshot (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '快照ID',
+    original_archive_id BIGINT NOT NULL COMMENT '原始归档ID',
+    student_id BIGINT NOT NULL COMMENT '学生ID',
+    academic_year VARCHAR(20) COMMENT '学年',
+    semester INT COMMENT '学期: 1-上学期, 2-下学期',
+    snapshot_version VARCHAR(50) NOT NULL COMMENT '快照版本号 (v_yyyyMMddHHmmss)',
+    snapshot_hash VARCHAR(64) COMMENT '快照完整性哈希 (SHA-256)',
+    data_hash VARCHAR(64) COMMENT '数据聚合哈希',
+    is_permanently_locked INT NOT NULL DEFAULT 0 COMMENT '永久锁定状态: 0-未锁定, 1-已锁定, 2-永久锁定(不可解锁)',
+    lock_time DATETIME COMMENT '锁定时间',
+    locked_by VARCHAR(50) COMMENT '锁定人',
+    portfolio_count INT DEFAULT 0 COMMENT '档案数量',
+    material_count INT DEFAULT 0 COMMENT '材料数量',
+    comment_count INT DEFAULT 0 COMMENT '评语数量',
+    feedback_count INT DEFAULT 0 COMMENT '反馈数量',
+    review_count INT DEFAULT 0 COMMENT '审核记录数量',
+    archive_name VARCHAR(200) COMMENT '归档名称',
+    archive_description TEXT COMMENT '归档描述',
+    remark TEXT COMMENT '备注',
+    deleted INT NOT NULL DEFAULT 0 COMMENT '删除标记',
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    update_time DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    INDEX idx_original_archive (original_archive_id),
+    INDEX idx_student (student_id),
+    INDEX idx_version (snapshot_version),
+    INDEX idx_lock_status (is_permanently_locked),
+    INDEX idx_academic_year (academic_year, semester)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='归档快照主表';
+
+-- 档案快照表 - 带锁定保护和哈希校验
 CREATE TABLE IF NOT EXISTS portfolio_snapshot (
     id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '快照ID',
+    archive_snapshot_id BIGINT NOT NULL COMMENT '归档快照ID',
     original_portfolio_id BIGINT NOT NULL COMMENT '原始档案ID',
     archive_id BIGINT COMMENT '归档ID',
     student_id BIGINT NOT NULL COMMENT '学生ID',
@@ -286,17 +318,25 @@ CREATE TABLE IF NOT EXISTS portfolio_snapshot (
     create_user_id BIGINT COMMENT '创建用户ID',
     update_user_id BIGINT COMMENT '更新用户ID',
     snapshot_version VARCHAR(50) COMMENT '快照版本号',
+    snapshot_hash VARCHAR(64) COMMENT '快照哈希 (SHA-256)',
+    original_data_hash VARCHAR(64) COMMENT '原始数据哈希',
+    is_permanently_locked INT NOT NULL DEFAULT 0 COMMENT '是否永久锁定: 0-否, 1-是',
+    lock_time DATETIME COMMENT '锁定时间',
+    original_data_json TEXT COMMENT '原始数据JSON备份',
     snapshot_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '快照创建时间',
     create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    INDEX idx_archive_snapshot (archive_snapshot_id),
     INDEX idx_original (original_portfolio_id),
     INDEX idx_archive (archive_id),
     INDEX idx_student (student_id),
-    INDEX idx_version (snapshot_version)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='档案快照表';
+    INDEX idx_version (snapshot_version),
+    INDEX idx_lock_status (is_permanently_locked)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='档案快照表(带锁定保护)';
 
--- 材料快照表
+-- 材料快照表 - 带锁定保护和哈希校验
 CREATE TABLE IF NOT EXISTS portfolio_material_snapshot (
     id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '快照ID',
+    archive_snapshot_id BIGINT NOT NULL COMMENT '归档快照ID',
     original_material_id BIGINT NOT NULL COMMENT '原始材料ID',
     portfolio_snapshot_id BIGINT COMMENT '档案快照ID',
     archive_id BIGINT COMMENT '归档ID',
@@ -311,16 +351,24 @@ CREATE TABLE IF NOT EXISTS portfolio_material_snapshot (
     keywords VARCHAR(500) COMMENT '关键词',
     upload_user_id BIGINT COMMENT '上传用户ID',
     snapshot_version VARCHAR(50) COMMENT '快照版本号',
+    snapshot_hash VARCHAR(64) COMMENT '快照哈希 (SHA-256)',
+    original_data_hash VARCHAR(64) COMMENT '原始数据哈希',
+    is_permanently_locked INT NOT NULL DEFAULT 0 COMMENT '是否永久锁定: 0-否, 1-是',
+    lock_time DATETIME COMMENT '锁定时间',
+    original_data_json TEXT COMMENT '原始数据JSON备份',
     snapshot_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '快照创建时间',
     create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    INDEX idx_archive_snapshot (archive_snapshot_id),
     INDEX idx_original (original_material_id),
     INDEX idx_portfolio_snapshot (portfolio_snapshot_id),
-    INDEX idx_archive (archive_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='材料快照表';
+    INDEX idx_archive (archive_id),
+    INDEX idx_lock_status (is_permanently_locked)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='材料快照表(带锁定保护)';
 
--- 教师评语快照表
+-- 教师评语快照表 - 带锁定保护和哈希校验
 CREATE TABLE IF NOT EXISTS teacher_comment_snapshot (
     id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '快照ID',
+    archive_snapshot_id BIGINT NOT NULL COMMENT '归档快照ID',
     original_comment_id BIGINT NOT NULL COMMENT '原始评语ID',
     portfolio_snapshot_id BIGINT COMMENT '档案快照ID',
     archive_id BIGINT COMMENT '归档ID',
@@ -336,17 +384,25 @@ CREATE TABLE IF NOT EXISTS teacher_comment_snapshot (
     status INT NOT NULL DEFAULT 0 COMMENT '状态: 0-草稿, 1-已发布, 2-已归档',
     is_public TINYINT NOT NULL DEFAULT 1 COMMENT '是否公开: 0-否, 1-是',
     snapshot_version VARCHAR(50) COMMENT '快照版本号',
+    snapshot_hash VARCHAR(64) COMMENT '快照哈希 (SHA-256)',
+    original_data_hash VARCHAR(64) COMMENT '原始数据哈希',
+    is_permanently_locked INT NOT NULL DEFAULT 0 COMMENT '是否永久锁定: 0-否, 1-是',
+    lock_time DATETIME COMMENT '锁定时间',
+    original_data_json TEXT COMMENT '原始数据JSON备份',
     snapshot_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '快照创建时间',
     create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    INDEX idx_archive_snapshot (archive_snapshot_id),
     INDEX idx_original (original_comment_id),
     INDEX idx_portfolio_snapshot (portfolio_snapshot_id),
     INDEX idx_archive (archive_id),
-    INDEX idx_student (student_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='教师评语快照表';
+    INDEX idx_student (student_id),
+    INDEX idx_lock_status (is_permanently_locked)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='教师评语快照表(带锁定保护)';
 
--- 家长反馈快照表
+-- 家长反馈快照表 - 带锁定保护和哈希校验
 CREATE TABLE IF NOT EXISTS parent_feedback_snapshot (
     id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '快照ID',
+    archive_snapshot_id BIGINT NOT NULL COMMENT '归档快照ID',
     original_feedback_id BIGINT NOT NULL COMMENT '原始反馈ID',
     archive_id BIGINT COMMENT '归档ID',
     portfolio_id BIGINT COMMENT '关联档案ID',
@@ -362,16 +418,24 @@ CREATE TABLE IF NOT EXISTS parent_feedback_snapshot (
     reply_time DATETIME COMMENT '回复时间',
     status INT NOT NULL DEFAULT 0 COMMENT '状态: 0-已提交, 1-已回复, 2-已解决',
     snapshot_version VARCHAR(50) COMMENT '快照版本号',
+    snapshot_hash VARCHAR(64) COMMENT '快照哈希 (SHA-256)',
+    original_data_hash VARCHAR(64) COMMENT '原始数据哈希',
+    is_permanently_locked INT NOT NULL DEFAULT 0 COMMENT '是否永久锁定: 0-否, 1-是',
+    lock_time DATETIME COMMENT '锁定时间',
+    original_data_json TEXT COMMENT '原始数据JSON备份',
     snapshot_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '快照创建时间',
     create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    INDEX idx_archive_snapshot (archive_snapshot_id),
     INDEX idx_original (original_feedback_id),
     INDEX idx_archive (archive_id),
-    INDEX idx_student (student_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='家长反馈快照表';
+    INDEX idx_student (student_id),
+    INDEX idx_lock_status (is_permanently_locked)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='家长反馈快照表(带锁定保护)';
 
--- 审核记录快照表
+-- 审核记录快照表 - 带锁定保护和哈希校验
 CREATE TABLE IF NOT EXISTS review_record_snapshot (
     id BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '快照ID',
+    archive_snapshot_id BIGINT NOT NULL COMMENT '归档快照ID',
     original_review_id BIGINT NOT NULL COMMENT '原始审核ID',
     portfolio_snapshot_id BIGINT COMMENT '档案快照ID',
     archive_id BIGINT COMMENT '归档ID',
@@ -383,9 +447,16 @@ CREATE TABLE IF NOT EXISTS review_record_snapshot (
     review_comment TEXT COMMENT '审核意见',
     status INT NOT NULL DEFAULT 0 COMMENT '状态: 0-待处理, 1-已完成',
     snapshot_version VARCHAR(50) COMMENT '快照版本号',
+    snapshot_hash VARCHAR(64) COMMENT '快照哈希 (SHA-256)',
+    original_data_hash VARCHAR(64) COMMENT '原始数据哈希',
+    is_permanently_locked INT NOT NULL DEFAULT 0 COMMENT '是否永久锁定: 0-否, 1-是',
+    lock_time DATETIME COMMENT '锁定时间',
+    original_data_json TEXT COMMENT '原始数据JSON备份',
     snapshot_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '快照创建时间',
     create_time DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    INDEX idx_archive_snapshot (archive_snapshot_id),
     INDEX idx_original (original_review_id),
     INDEX idx_portfolio_snapshot (portfolio_snapshot_id),
-    INDEX idx_archive (archive_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='审核记录快照表';
+    INDEX idx_archive (archive_id),
+    INDEX idx_lock_status (is_permanently_locked)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='审核记录快照表(带锁定保护)';

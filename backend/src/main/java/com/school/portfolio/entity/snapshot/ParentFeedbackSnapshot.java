@@ -11,6 +11,8 @@ public class ParentFeedbackSnapshot {
     @TableId(type = IdType.AUTO)
     private Long id;
     
+    private Long archiveSnapshotId;
+    
     private Long originalFeedbackId;
     
     private Long archiveId;
@@ -40,6 +42,16 @@ public class ParentFeedbackSnapshot {
     private Integer status;
     
     private String snapshotVersion;
+    
+    private String snapshotHash;
+    
+    private String originalDataHash;
+    
+    private Integer isPermanentlyLocked;
+    
+    private LocalDateTime lockTime;
+    
+    private String originalDataJson;
     
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime snapshotTime;

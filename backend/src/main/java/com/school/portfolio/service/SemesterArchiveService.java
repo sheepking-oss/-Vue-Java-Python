@@ -26,9 +26,11 @@ public class SemesterArchiveService {
     private final PortfolioMapper portfolioMapper;
     private final PortfolioService portfolioService;
     private final SnapshotService snapshotService;
+    private final ArchiveSnapshotService archiveSnapshotService;
+    private final PermanentLockProtectionService lockProtectionService;
     private final PermissionService permissionService;
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public SemesterArchive createArchive(Long studentId, String academicYear, Integer semester, Long userId) {
         log.info("开始创建学期归档, studentId={}, academicYear={}, semester={}", studentId, academicYear, semester);
         
@@ -75,8 +77,10 @@ public class SemesterArchiveService {
         
         archiveMapper.insert(archive);
         
-        String snapshotVersion = snapshotService.createArchiveSnapshots(archive.getId(), studentId, academicYear, semester);
-        log.info("归档快照创建完成, version={}", snapshotVersion);
+        String snapshotVersion = archiveSnapshotService.createCompleteArchiveSnapshot(
+            archive.getId(), studentId, academicYear, semester, userId
+        );
+        log.info("增强归档快照创建完成, version={}", snapshotVersion);
         
         return archive;
     }

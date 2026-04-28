@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.school.portfolio.entity.TeacherComment;
 import com.school.portfolio.mapper.TeacherCommentMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
@@ -12,17 +13,30 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class TeacherCommentService {
 
     private final TeacherCommentMapper commentMapper;
     private final RestTemplate restTemplate;
+    private final PermanentLockProtectionService lockProtectionService;
 
     public TeacherComment createComment(TeacherComment comment) {
+        return createComment(comment, null);
+    }
+
+    public TeacherComment createComment(TeacherComment comment, Integer userRole) {
+        if (comment.getPortfolioId() != null) {
+            lockProtectionService.checkPortfolioModifyPermission(
+                comment.getPortfolioId(), userRole, PermanentLockProtectionService.Operation.COMMENT
+            );
+        }
+        
         comment.setStatus(TeacherComment.Status.DRAFT);
         comment.setDeleted(0);
         commentMapper.insert(comment);
+        log.info("创建教师评语: id={}, teacherId={}", comment.getId(), comment.getTeacherId());
         return comment;
     }
 
@@ -66,6 +80,14 @@ public class TeacherCommentService {
     }
 
     public boolean publishComment(Long id) {
+        return publishComment(id, null);
+    }
+
+    public boolean publishComment(Long id, Integer userRole) {
+        lockProtectionService.checkCommentModifyPermission(
+            id, userRole, PermanentLockProtectionService.Operation.UPDATE
+        );
+        
         TeacherComment comment = commentMapper.selectById(id);
         if (comment == null || comment.getStatus() != TeacherComment.Status.DRAFT) {
             return false;
@@ -74,7 +96,11 @@ public class TeacherCommentService {
         analyzeCommentWithPython(id);
         
         comment.setStatus(TeacherComment.Status.PUBLISHED);
-        return commentMapper.updateById(comment) > 0;
+        boolean result = commentMapper.updateById(comment) > 0;
+        if (result) {
+            log.info("发布教师评语: id={}", id);
+        }
+        return result;
     }
 
     private void analyzeCommentWithPython(Long commentId) {
@@ -118,8 +144,28 @@ public class TeacherCommentService {
         return commentMapper.updateById(comment) > 0;
     }
 
+    public boolean updateComment(TeacherComment comment, Integer userRole) {
+        if (comment.getId() != null) {
+            lockProtectionService.checkCommentModifyPermission(
+                comment.getId(), userRole, PermanentLockProtectionService.Operation.UPDATE
+            );
+        }
+        return commentMapper.updateById(comment) > 0;
+    }
+
     public boolean deleteComment(Long id) {
         return commentMapper.deleteById(id) > 0;
+    }
+
+    public boolean deleteComment(Long id, Integer userRole) {
+        lockProtectionService.checkCommentModifyPermission(
+            id, userRole, PermanentLockProtectionService.Operation.DELETE
+        );
+        boolean result = commentMapper.deleteById(id) > 0;
+        if (result) {
+            log.info("删除教师评语: id={}", id);
+        }
+        return result;
     }
 
     public long countByStatus(Integer status) {
